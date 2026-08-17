@@ -1,0 +1,12 @@
+[submodule "datum-srv-auth"]
+	path = datum-srv-auth
+	url = https://github.com/alexmart001/datum-srv-auth.git
+[submodule "datum-srv-clientes"]
+	path = datum-srv-clientes
+	url = git@github.com:alexmart001/datum-srv-clientes.git
+[submodule "datum-srv-score-cliente"]
+	path = datum-srv-score-cliente
+	url = https://github.com/alexmart001/datum-srv-score-cliente.git
+[submodule "datum-srv-status-publisher"]
+	path = datum-srv-status-publisher
+	url = https://github.com/alexmart001/datum-srv-status-publisher.git

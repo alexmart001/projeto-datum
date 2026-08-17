@@ -1,0 +1,125 @@
+{
+    "permissions": [
+        {
+            "configure": ".*",
+            "read": ".*",
+            "user": "guest",
+            "vhost": "/",
+            "write": ".*"
+        }
+    ],
+    "bindings": [
+        {
+            "arguments": {},
+            "destination": "process-datum001",
+            "destination_type": "queue",
+            "routing_key": "usuarios.criados.*",
+            "source": "datum001.topic",
+            "vhost": "/"
+        }
+    ],
+    "queues": [
+        {
+            "arguments": {
+                "x-queue-type": "classic"
+            },
+            "auto_delete": false,
+            "durable": true,
+            "name": "process-datum001",
+            "type": "classic",
+            "vhost": "/"
+        },
+        {
+            "arguments": {
+                "x-queue-type": "classic"
+            },
+            "auto_delete": false,
+            "durable": true,
+            "name": "customer_status_changed",
+            "type": "classic",
+            "vhost": "/"
+        }
+    ],
+    "parameters": [],
+    "policies": [],
+    "rabbitmq_version": "4.3.4",
+    "rabbit_version": "4.3.4",
+    "users": [
+        {
+            "hashing_algorithm": "rabbit_password_hashing_sha256",
+            "limits": {},
+            "name": "guest",
+            "password_hash": "v2E5Js18L48glEL3sKmdDK6GHUQ/nEqj6c2239bnymrGT0b4",
+            "tags": [
+                "administrator"
+            ]
+        },
+        {
+            "hashing_algorithm": "rabbit_password_hashing_sha256",
+            "limits": {},
+            "name": "prj_datum",
+            "password_hash": "sstrBIs+aLNgE/Cnc4+WR/DWoLc623DSLPIBVUH8SMQMADma",
+            "tags": []
+        }
+    ],
+    "vhosts": [
+        {
+            "limits": {},
+            "metadata": {
+                "description": "Default virtual host",
+                "tags": [],
+                "default_queue_type": "classic"
+            },
+            "name": "/"
+        }
+    ],
+    "exchanges": [
+        {
+            "arguments": {},
+            "auto_delete": false,
+            "durable": true,
+            "name": "amq.rabbitmq.log",
+            "type": "topic",
+            "vhost": "/"
+        },
+        {
+            "arguments": {},
+            "auto_delete": false,
+            "durable": true,
+            "name": "customer.events.dlx",
+            "type": "direct",
+            "vhost": "/"
+        },
+        {
+            "arguments": {},
+            "auto_delete": false,
+            "durable": true,
+            "name": "customer.events.exchange",
+            "type": "topic",
+            "vhost": "/"
+        },
+        {
+            "arguments": {},
+            "auto_delete": false,
+            "durable": true,
+            "name": "datum001.topic",
+            "type": "topic",
+            "vhost": "/"
+        }
+    ],
+    "global_parameters": [
+        {
+            "name": "cluster_tags",
+            "value": []
+        }
+    ],
+    "topic_permissions": [
+        {
+            "exchange": "datum001.topic",
+            "read": ".*",
+            "user": "prj_datum",
+            "vhost": "/",
+            "write": ".*"
+        }
+    ]
+}

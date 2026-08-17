@@ -1,0 +1,183 @@
+name: datum
+
+# Sobe toda a stack do Datum (banco, mensageria e os 4 serviços) com um
+# único comando: `docker compose up` (ou `-d` para rodar em background).
+# Nenhum passo manual antes: os jars são compilados dentro dos próprios
+# containers (ver Dockerfile multi-stage de cada serviço) e o schema +
+# dados de dev do MariaDB e a topologia do RabbitMQ são importados
+# automaticamente na primeira subida (ver infra/).
+#
+# Credenciais em .env, na raiz junto deste arquivo (não versionado, ver
+# .gitignore).
+
+services:
+
+  mariadb:
+    image: mariadb:12.3.2
+    container_name: datum-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_USER: ${DB_USERNAME}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      # 3307 no host porque a 3306 pode já estar em uso por um MariaDB
+      # nativo na máquina. Os serviços desta stack se conectam pelo nome
+      # do container (mariadb:3306), não por essa porta publicada.
+      - "3307:3306"
+    volumes:
+      - datum-mariadb-data:/var/lib/mysql
+      # Só roda na primeira subida (volume vazio): cria o schema
+      # (tb_cliente, tb_usuario) e os dados de dev já existentes.
+      - ./infra/mariadb/init:/docker-entrypoint-initdb.d:ro
+    networks: [datum-net]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  rabbitmq:
+    image: rabbitmq:4.3.4-management
+    container_name: datum-rabbitmq
+    restart: unless-stopped
+    ports:
+      # 5673/15673 no host pelo mesmo motivo do MariaDB (evitar conflito
+      # com um RabbitMQ nativo na máquina).
+      - "5673:5672"
+      - "15673:15672"
+    volumes:
+      - datum-rabbitmq-data:/var/lib/rabbitmq
+      # Importa exchanges/filas/bindings/usuários a cada subida
+      # (idempotente - soma ao que já existe, não apaga nada).
+      - ./infra/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-datum.conf:ro
+    networks: [datum-net]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  datum-srv-auth:
+    build:
+      context: ./datum-srv-auth
+    container_name: datum-srv-auth
+    restart: unless-stopped
+    environment:
+      DB_HOST: mariadb
+      DB_PORT: 3306
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      # Define o próprio issuer do Authorization Server. Precisa bater
+      # exatamente com o AUTH_HOST/AUTH_PORT usados pelos resource
+      # servers abaixo (clientes, status-publisher), senão a validação
+      # do "iss" do JWT falha.
+      AUTH_HOST: datum-srv-auth
+      AUTH_PORT: 9000
+    ports:
+      - "9000:9000"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    networks: [datum-net]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/oauth2/jwks"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  datum-srv-clientes:
+    build:
+      context: ./datum-srv-clientes
+    container_name: datum-srv-clientes
+    restart: unless-stopped
+    environment:
+      DB_HOST: mariadb
+      DB_PORT: 3306
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      RMQ_HOST: rabbitmq
+      RMQ_PORT: 5672
+      RMQ_USERNAME: ${RMQ_USERNAME}
+      RMQ_PASSWORD: ${RMQ_PASSWORD}
+      AUTH_HOST: datum-srv-auth
+      AUTH_PORT: 9000
+      SCORE_SERVICE_HOST: datum-srv-score-cliente
+      SCORE_SERVICE_PORT: 8090
+    ports:
+      - "8080:8080"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      datum-srv-auth:
+        condition: service_healthy
+    networks: [datum-net]
+    healthcheck:
+      # /actuator/health exige token (resource server protege tudo por
+      # padrão) - 401 já confirma que o Tomcat/Spring Security subiram.
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/actuator/health | grep -qE '^(200|401)$'"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  datum-srv-score-cliente:
+    build:
+      context: ./datum-srv-score-cliente
+    container_name: datum-srv-score-cliente
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    networks: [datum-net]
+    healthcheck:
+      # Sem actuator neste serviço - só confirma que algo está escutando
+      # na porta 8090.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8090'"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  datum-srv-status-publisher:
+    build:
+      context: ./datum-srv-status-publisher
+    container_name: datum-srv-status-publisher
+    restart: unless-stopped
+    environment:
+      RMQ_HOST: rabbitmq
+      RMQ_PORT: 5672
+      RMQ_USERNAME: ${RMQ_USERNAME}
+      RMQ_PASSWORD: ${RMQ_PASSWORD}
+      AUTH_HOST: datum-srv-auth
+      AUTH_PORT: 9000
+    ports:
+      - "8095:8095"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      datum-srv-auth:
+        condition: service_healthy
+    networks: [datum-net]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8095'"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+networks:
+  datum-net:
+    name: datum-net
+
+volumes:
+  datum-mariadb-data:
+    name: datum-mariadb-data
+  datum-rabbitmq-data:
+    name: datum-rabbitmq-data

@@ -1,0 +1,1 @@
+curl -s -u postman-client:postman-secret -d "grant_type=password&username=admin&password=admin123" http://localhost:9000/oauth2/token
